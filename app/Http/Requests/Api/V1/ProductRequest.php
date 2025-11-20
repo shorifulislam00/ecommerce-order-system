@@ -13,33 +13,28 @@ class ProductRequest extends FormRequest
 
     public function rules(): array
     {
+        $productId = $this->route('product') ? $this->route('product')->id : null;
+
         return [
             'name' => 'required|string|max:255',
-            'description' => 'sometimes|string',
-            'sku' => 'required|string|unique:products,sku,' . $this->route('product'),
+            'description' => 'sometimes|string|nullable',
+            'sku' => 'required|string|unique:products,sku,' . $productId,
             'price' => 'required|numeric|min:0',
             'stock_quantity' => 'required|integer|min:0',
             'low_stock_threshold' => 'required|integer|min:0',
             'category_id' => 'required|exists:categories,id',
+            'vendor_id' => 'sometimes|exists:users,id',
             'is_active' => 'sometimes|boolean',
             'attributes' => 'sometimes|array',
             'variants' => 'sometimes|array',
             'variants.*.sku' => 'required|string|unique:product_variants,sku',
-            'variants.*.size' => 'sometimes|string|max:50',
-            'variants.*.color' => 'sometimes|string|max:50',
-            'variants.*.material' => 'sometimes|string|max:100',
+            'variants.*.size' => 'sometimes|string|max:50|nullable',
+            'variants.*.color' => 'sometimes|string|max:50|nullable',
+            'variants.*.material' => 'sometimes|string|max:100|nullable',
             'variants.*.price' => 'required|numeric|min:0',
             'variants.*.stock_quantity' => 'required|integer|min:0',
             'variants.*.low_stock_threshold' => 'required|integer|min:0',
             'variants.*.attributes' => 'sometimes|array',
-        ];
-    }
-
-    public function messages(): array
-    {
-        return [
-            'variants.*.sku.unique' => 'The variant SKU must be unique.',
-            'variants.*.price.required' => 'Each variant must have a price.',
         ];
     }
 }

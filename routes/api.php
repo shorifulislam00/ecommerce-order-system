@@ -15,6 +15,14 @@ Route::prefix('v1')->group(function () {
     Route::get('products', [ProductController::class, 'index']);
     Route::get('products/{product}', [ProductController::class, 'show']);
     
+    // TEST ROUTE - Simple closure to test if POST works
+    // Route::post('products/test', function () {
+    //     return response()->json([
+    //         'message' => 'POST to API is working!',
+    //         'endpoint' => 'POST /api/v1/products/test'
+    //     ]);
+    // });
+    
     // Public category routes
     Route::get('categories', [CategoryController::class, 'index']);
     Route::get('categories/{category}', [CategoryController::class, 'show']);
@@ -26,12 +34,20 @@ Route::prefix('v1')->group(function () {
         Route::post('refresh', [AuthController::class, 'refresh']);
         Route::get('me', [AuthController::class, 'me']);
 
-        // Product management
+        // Product management - COMMENT OUT TEMPORARILY
         Route::post('products', [ProductController::class, 'store']);
         Route::put('products/{product}', [ProductController::class, 'update']);
         Route::delete('products/{product}', [ProductController::class, 'destroy']);
         Route::post('products/import', [ProductController::class, 'import']);
         Route::post('products/{product}/stock', [ProductController::class, 'updateStock']);
+
+        // Simple test for protected POST
+        Route::post('products/protected-test', function () {
+            return response()->json([
+                'message' => 'Protected POST to API is working!',
+                'user' => auth()->user()
+            ]);
+        });
 
         // Category management
         Route::post('categories', [CategoryController::class, 'store']);

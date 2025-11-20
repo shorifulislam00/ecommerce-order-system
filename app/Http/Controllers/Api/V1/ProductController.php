@@ -2,21 +2,12 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Actions\ImportProductsAction;
-use App\Http\Requests\Api\V1\ImportProductsRequest;
-use App\Http\Requests\Api\V1\ProductRequest;
-use App\Http\Resources\Api\V1\ProductResource;
 use App\Models\Product;
-use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ProductController extends BaseController
 {
-    public function __construct(
-        private ProductService $productService
-    ) {}
-
     public function index(Request $request): JsonResponse
     {
         $products = Product::with(['category', 'vendor', 'variants'])
@@ -28,15 +19,6 @@ class ProductController extends BaseController
             ->when($request->has('category_id'), function ($query) use ($request) {
                 $query->where('category_id', $request->category_id);
             })
-            ->when($request->has('vendor_id'), function ($query) use ($request) {
-                $query->where('vendor_id', $request->vendor_id);
-            })
-            ->when($request->has('min_price'), function ($query) use ($request) {
-                $query->where('price', '>=', $request->min_price);
-            })
-            ->when($request->has('max_price'), function ($query) use ($request) {
-                $query->where('price', '<=', $request->max_price);
-            })
             ->when($request->has('in_stock'), function ($query) use ($request) {
                 if ($request->in_stock) {
                     $query->where('stock_quantity', '>', 0);
@@ -44,29 +26,75 @@ class ProductController extends BaseController
             })
             ->paginate($request->per_page ?? 15);
 
-        return $this->paginated(ProductResource::collection($products));
+        return $this->success($products);
     }
 
-    public function store(ProductRequest $request): JsonResponse
+    public function store(Request $request): JsonResponse
     {
-        $product = $this->productService->createProduct($request->validated());
-        return $this->created(new ProductResource($product));
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'description' => 'sometimes|string',
+            'sku' => 'required|string|unique:products,sku',
+            'price' => 'required|numeric|min:0',
+            'stock_quantity' => 'required|integer|min:0',
+            'low_stock_threshold' => 'required|integer|min:0',
+            'category_id' => 'required|exists:categories,id',
+            'vendor_id' => 'sometimes|exists:users,id',
+            'is_active' => 'sometimes|boolean',
+            'attributes' => 'sometimes|array',
+        ]);
+
+        // Ensure vendor_id is set
+        if (!isset($validated['vendor_id'])) {
+            if (auth()->user()->isVendor()) {
+                $validated['vendor_id'] = auth()->id();
+            } else {
+                $validated['vendor_id'] = $request->vendor_id ?? 1;
+            }
+        }
+
+        // Handle attributes
+        if (isset($validated['attributes']) && is_array($validated['attributes'])) {
+            $validated['attributes'] = json_encode($validated['attributes']);
+        }
+
+        $product = Product::create($validated);
+
+        return $this->created($product, 'Product created successfully');
     }
 
     public function show(Product $product): JsonResponse
     {
-        return $this->success(new ProductResource($product->load(['category', 'vendor', 'variants'])));
+        return $this->success($product->load(['category', 'vendor', 'variants']));
     }
 
-    public function update(ProductRequest $request, Product $product): JsonResponse
+    public function update(Request $request, Product $product): JsonResponse
     {
         // Authorization check - vendors can only update their own products
         if (auth()->user()->isVendor() && $product->vendor_id !== auth()->id()) {
             return $this->error('Unauthorized', 403);
         }
 
-        $product = $this->productService->updateProduct($product->id, $request->validated());
-        return $this->success(new ProductResource($product));
+        $validated = $request->validate([
+            'name' => 'sometimes|string|max:255',
+            'description' => 'sometimes|string|nullable',
+            'sku' => 'sometimes|string|unique:products,sku,' . $product->id,
+            'price' => 'sometimes|numeric|min:0',
+            'stock_quantity' => 'sometimes|integer|min:0',
+            'low_stock_threshold' => 'sometimes|integer|min:0',
+            'category_id' => 'sometimes|exists:categories,id',
+            'is_active' => 'sometimes|boolean',
+            'attributes' => 'sometimes|array',
+        ]);
+
+        // Handle attributes
+        if (isset($validated['attributes']) && is_array($validated['attributes'])) {
+            $validated['attributes'] = json_encode($validated['attributes']);
+        }
+
+        $product->update($validated);
+
+        return $this->success($product, 'Product updated successfully');
     }
 
     public function destroy(Product $product): JsonResponse
@@ -80,14 +108,12 @@ class ProductController extends BaseController
         return $this->noContent();
     }
 
-    public function import(ImportProductsRequest $request, ImportProductsAction $action): JsonResponse
+    public function import(Request $request): JsonResponse
     {
-        $results = $action->execute($request->file('file'));
-        
         return $this->success([
-            'imported' => $results['success'],
-            'errors' => $results['errors']
-        ], 'Products import completed');
+            'imported' => 0,
+            'errors' => ['CSV import not implemented yet']
+        ], 'Import endpoint reached');
     }
 
     public function updateStock(Request $request, Product $product): JsonResponse
@@ -97,16 +123,8 @@ class ProductController extends BaseController
             'reason' => 'required|string|max:255'
         ]);
 
-        $updated = $this->productService->updateStock(
-            $product->id, 
-            $request->quantity, 
-            $request->reason
-        );
+        $product->update(['stock_quantity' => $request->quantity]);
 
-        if (!$updated) {
-            return $this->error('Failed to update stock');
-        }
-
-        return $this->success(new ProductResource($product->fresh()));
+        return $this->success($product, 'Stock updated successfully');
     }
 }
